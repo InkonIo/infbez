@@ -674,7 +674,7 @@ const api = async (path, body) => {
 async function realSend(sender, text, tamper) {
   const receiver = sender === 'alice' ? 'bob' : 'alice', N = n => n[0].toUpperCase() + n.slice(1);
   const pk = await api('/api/pubkey/' + key(receiver));                         // публичный ключ получателя берём у сервера
-  const p = await HC.encryptFor(HC.unb64(pk.public_key), text, sender, receiver); // AES-GCM + RSA-OAEP в браузере отправителя
+  const p = await HC.encryptFor(HC.unb64(pk.public_key), text, key(sender), key(receiver));// AES-GCM + RSA-OAEP в браузере отправителя
   const sent = await api('/api/send', { from: key(sender), to: key(receiver), key: HC.b64(p.encKey), nonce: HC.b64(p.nonce),
                                         ct: HC.b64(p.ct), tag: HC.b64(p.tag), tamper });
   const got = await api('/api/inbox/' + key(receiver));                         // получатель забирает пакет у сервера
