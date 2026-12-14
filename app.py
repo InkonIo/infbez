@@ -2,6 +2,7 @@
 # здесь НЕТ ни приватных ключей, ни расшифровки: сервер не может прочитать ни одного сообщения
 import base64
 import hashlib
+import os
 import re
 import threading
 import time
@@ -115,5 +116,6 @@ def get_log():
 
 
 if __name__ == "__main__":
-    print("открой http://127.0.0.1:5000")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    port = int(os.environ.get("PORT", 5000))
+    print(f"открой http://127.0.0.1:{port}")
+    app.run(host="0.0.0.0", port=port, debug=False)
