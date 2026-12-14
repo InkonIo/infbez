@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import re
+import secrets
 import threading
 import time
 
@@ -11,7 +12,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 app = Flask(__name__, static_folder="static")
 
-NAME_RE = re.compile(r"^[a-z0-9_]{2,16}$")
+NAME_RE = re.compile(r"^[a-z0-9_]{2,32}$")
 MAX_FIELD = 4096
 
 lock = threading.Lock()
@@ -34,6 +35,14 @@ def b64(value) -> bytes:
 @app.get("/")
 def index():
     return send_from_directory("static", "index.html")
+
+
+@app.get("/api/session")
+def new_session():
+    # изолирует разные вкладки/визиты друг от друга: каждая получает свой префикс
+    # имён (room_alice/room_bob) вместо общих "alice"/"bob", чтобы регистрация
+    # из одной вкладки не затирала ключи и инбокс другой
+    return jsonify({"room": secrets.token_hex(4)})
 
 
 @app.post("/api/register")

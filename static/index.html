@@ -661,18 +661,23 @@ async function send() {
   play(res, true, text);
 }
 
-/* ======= настоящий путь сообщения: всё шифруется и расшифровывается ЗДЕСЬ, сервер только пересылает ======= */
+/* ======= настоящий путь сообщения: всё шифруется и расшифровывается ЗДЕСЬ, сервер только пересылает =======
+   имена на сервере изолированы комнатой (room_alice/room_bob), чтобы разные вкладки/визиты
+   не затирали друг другу публичные ключи и инбокс */
+let ROOM = null;
+function key(n) { return `${ROOM}_${n}`; }
+
 const api = async (path, body) => {
   const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
   const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
 };
 async function realSend(sender, text, tamper) {
   const receiver = sender === 'alice' ? 'bob' : 'alice', N = n => n[0].toUpperCase() + n.slice(1);
-  const pk = await api('/api/pubkey/' + receiver);                              // публичный ключ получателя берём у сервера
+  const pk = await api('/api/pubkey/' + key(receiver));                         // публичный ключ получателя берём у сервера
   const p = await HC.encryptFor(HC.unb64(pk.public_key), text, sender, receiver); // AES-GCM + RSA-OAEP в браузере отправителя
-  const sent = await api('/api/send', { from: sender, to: receiver, key: HC.b64(p.encKey), nonce: HC.b64(p.nonce),
+  const sent = await api('/api/send', { from: key(sender), to: key(receiver), key: HC.b64(p.encKey), nonce: HC.b64(p.nonce),
                                         ct: HC.b64(p.ct), tag: HC.b64(p.tag), tamper });
-  const got = await api('/api/inbox/' + receiver);                              // получатель забирает пакет у сервера
+  const got = await api('/api/inbox/' + key(receiver));                         // получатель забирает пакет у сервера
   if (!got.length) throw new Error('пакет не дошёл');
   const d = await HC.decryptWith(S.ids[receiver].privateKey, got[got.length - 1]); // приватный ключ получателя: только в его браузере
   const e = sent.entry, ok = d.ok, R = N(receiver), A = N(sender);
@@ -744,10 +749,12 @@ async function init() {
   if (!HC.available) { toast('WebCrypto недоступен: открой через http://127.0.0.1:5000 или https'); sendBtn.textContent = 'нет WebCrypto'; return; }
   sendBtn.disabled = true; sendBtn.textContent = 'создаём RSA-ключи…';
   try {
+    const sess = await api('/api/session');
+    ROOM = sess.room;
     S.ids = {};
     for (const n of ['alice', 'bob']) {                         // у каждого пользователя своя пара ключей, генерируется в браузере
       S.ids[n] = await HC.generateIdentity();
-      await api('/api/register', { name: n, public_key: HC.b64(S.ids[n].spki) });  // на сервер уходит только публичный
+      await api('/api/register', { name: key(n), public_key: HC.b64(S.ids[n].spki) });  // на сервер уходит только публичный
       S.fps[n] = S.ids[n].fingerprint; paintFps();
     }
     S.ready = true; setBusy(false);
