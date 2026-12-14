@@ -1,0 +1,760 @@
+<!doctype html>
+<!-- HTML/CSS/JS (vanilla, без зависимостей) · фронт к app.py · любой современный браузер -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HybridChat · AES-GCM + RSA</title>
+<style>
+:root{
+  --bg:#060912; --bg2:#0a0f1d; --ink:#e8edf7; --mute:#8892a8; --line:rgba(255,255,255,.09);
+  --alice:#60a5fa; --bob:#fb923c; --bad:#ff4d5e; --ok:#4ade80;
+  --mono:"JetBrains Mono","SF Mono",ui-monospace,Consolas,Menlo,monospace;
+  --sans:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);overflow:hidden}
+button,input{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;height:100vh;height:100dvh;
+  background:radial-gradient(1200px 560px at 50% 42%,#0e1631 0%,transparent 70%),var(--bg)}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:center;gap:16px;padding:9px 16px;min-width:0;border-bottom:1px solid var(--line);background:rgba(6,9,18,.7);backdrop-filter:blur(10px);z-index:10}
+.brand{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+.brand b{font-size:15px;letter-spacing:.02em}
+.brand span{font:500 11px var(--mono);color:var(--mute)}
+.logo{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#60a5fa,#a78bfa,#f0abfc);box-shadow:0 0 12px #a78bfa;align-self:center}
+.stepper{display:flex;gap:3px;list-style:none;padding:0;flex:1;justify-content:center;min-width:0;overflow:hidden}
+.stepper li{display:flex;align-items:center;gap:6px;padding:3px 9px 3px 4px;border-radius:99px;font-size:11px;color:#5f6a82;transition:.3s;white-space:nowrap}
+.stepper i{font:700 10px var(--mono);font-style:normal;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;border:1px solid #3a4560;transition:.3s}
+.stepper li.done{color:#9fb0cc}
+.stepper li.done i{background:#27324d;border-color:#4a5a80;color:#fff}
+.stepper li.cur{color:#fff;background:rgba(255,255,255,.08)}
+.stepper li.cur i{background:#fff;color:#000;border-color:#fff}
+.tools{display:flex;gap:10px;align-items:center}
+.seg{display:inline-flex;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:2px}
+.seg button,.seg label span{display:block;padding:5px 10px;border-radius:8px;font-size:12px;color:var(--mute);cursor:pointer;border:0;background:none;transition:.2s;white-space:nowrap}
+.seg button.on,.seg input:checked+span{background:rgba(255,255,255,.12);color:#fff}
+.seg label{position:relative}
+.seg label input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.seg input:disabled+span{opacity:.45;cursor:not-allowed}
+.sw{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--mute);cursor:pointer;user-select:none;white-space:nowrap}
+.sw input{display:none}
+.sw i{width:30px;height:17px;border-radius:99px;background:#2a3350;position:relative;transition:.25s}
+.sw i::after{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#9aa6c0;transition:.25s}
+.sw input:checked+i{background:#4b2530}
+.sw input:checked+i::after{left:15px;background:var(--bad);box-shadow:0 0 10px var(--bad)}
+.sw.step input:checked+i{background:#1f3b4a}
+.sw.step input:checked+i::after{background:#2dd4bf;box-shadow:0 0 10px #2dd4bf}
+.sw.zm input:checked+i{background:#1f2f58}
+.sw.zm input:checked+i::after{background:#60a5fa;box-shadow:0 0 10px #60a5fa}
+.sw input:checked~em{color:#fff}
+.sw em{font-style:normal}
+.ghostbtn{border:1px solid var(--line);background:rgba(255,255,255,.04);padding:6px 11px;border-radius:9px;font-size:12px;color:#c9d3e8;cursor:pointer;transition:.2s;white-space:nowrap}
+.ghostbtn:hover:not(:disabled){background:rgba(255,255,255,.1)}
+.ghostbtn:disabled{opacity:.4;cursor:not-allowed}
+
+/* ---------- stage ---------- */
+.stage{position:relative;overflow:hidden;min-height:0;
+  background-image:linear-gradient(rgba(255,255,255,.022) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px);
+  background-size:40px 40px}
+.world{position:absolute;left:0;top:0;transform-origin:0 0}
+.zones,.over{position:absolute;inset:0}
+.world svg{position:absolute;inset:0;overflow:visible}
+.over{pointer-events:none}
+.zone{position:absolute;top:0;bottom:0}
+.zone.alice{background:linear-gradient(90deg,rgba(96,165,250,.055),transparent)}
+.zone.bob{background:linear-gradient(270deg,rgba(251,146,60,.055),transparent)}
+.zone.server{background:rgba(45,212,191,.035);border-left:1px dashed rgba(45,212,191,.28);border-right:1px dashed rgba(45,212,191,.28)}
+.zone::after{content:"";position:absolute;inset:0;opacity:0;transition:opacity .6s;background:radial-gradient(ellipse 75% 60% at 50% 50%,color-mix(in srgb,var(--zc) 16%,transparent),transparent 75%);pointer-events:none}
+.zone.active::after{opacity:1}
+.zl{position:absolute;top:11px;font:700 11px var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--zc);line-height:1.2}
+.zl small{display:block;letter-spacing:.01em;text-transform:none;font-weight:500;color:var(--mute);margin-top:3px;font-size:11px}
+.zk{position:absolute;bottom:10px;font:500 10.5px var(--mono);color:#59647e}
+.left{left:18px}.right{right:18px;text-align:right}.center{left:0;right:0;text-align:center}
+
+.ghost{fill:none;stroke:rgba(255,255,255,.17);stroke-width:2.5;stroke-dasharray:2 8;stroke-linecap:round}
+@keyframes march{to{stroke-dashoffset:-20}}
+.lv{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.lv.g{stroke:var(--c);stroke-width:20;opacity:.13}
+.lv.b{stroke:var(--c);stroke-width:8;opacity:.55}
+.lv.c{stroke:#fff;stroke-width:2;opacity:.85}
+.lv.h{stroke:#fff;stroke-width:1.2;opacity:.4;transform:translateY(-2.5px)}
+.seg.badg{visibility:hidden}
+.comet{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;opacity:0;filter:drop-shadow(0 0 6px #fff)}
+.idle{fill:#fff;opacity:.55;filter:drop-shadow(0 0 6px #fff)}
+.wp .halo{fill:none}
+.wp .core{fill:#0a0f1d;stroke:#3a4560;stroke-width:2;transition:fill .3s,stroke .3s}
+.wp text{fill:#7d88a0;font:700 11px var(--mono);text-anchor:middle;dominant-baseline:central;transition:fill .3s}
+.wp.done .core{fill:color-mix(in srgb,var(--c) 24%,#0a0f1d);stroke:var(--c);filter:drop-shadow(0 0 7px var(--c))}
+.wp.done text{fill:#fff}
+.av .avc{fill:#0a0f1d;stroke:var(--c);stroke-width:3;filter:drop-shadow(0 0 9px var(--c))}
+.av text{fill:var(--c);font:700 18px var(--sans);text-anchor:middle;dominant-baseline:central}
+.head{opacity:0;transition:opacity .25s;pointer-events:none}
+.head.on{opacity:1}
+.head .hh{fill:var(--c);opacity:.28;animation:pulse 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.head .hc{fill:#fff;stroke:var(--c);stroke-width:3.5;filter:drop-shadow(0 0 9px var(--c))}
+@keyframes pulse{50%{transform:scale(1.4);opacity:.1}}
+.ring{fill:none;stroke:var(--c);stroke-width:2.5;transform-box:fill-box;transform-origin:center}
+
+.wl{position:absolute;transform:translateX(-50%);text-align:center;font:600 10px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#56617b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .4s;line-height:14px}
+.wl.on{color:var(--c)}
+.stem{position:absolute;width:2px;margin-left:-1px;background:var(--c);opacity:.7;transform:scaleY(0);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.stem.up{transform-origin:50% 100%}.stem.dn{transform-origin:50% 0}
+.stem.on{transform:scaleY(1)}
+
+.card{position:absolute;padding:11px 13px 12px;border-radius:14px;background:rgba(13,18,35,.96);
+  border:1px solid color-mix(in srgb,var(--c) 42%,transparent);box-shadow:0 10px 30px rgba(0,0,0,.45);
+  opacity:0;--ty:12px;--sc:.92;transform:translateY(var(--ty)) scale(calc(var(--k,1)*var(--sc)));
+  transition:opacity .45s,transform .55s cubic-bezier(.2,.8,.2,1),box-shadow .35s;pointer-events:none}
+.card.up{transform-origin:50% 100%}
+.card.down{transform-origin:50% 0;--ty:-12px}
+.card.on{opacity:1;--ty:0;--sc:1;pointer-events:auto}
+.card.on.dim{opacity:.5}
+.card.on.cur{box-shadow:0 0 0 1px var(--c),0 0 22px color-mix(in srgb,var(--c) 34%,transparent)}
+.card.on:hover{opacity:1}
+.card.shake{animation:shake .5s}
+@keyframes shake{20%,60%{translate:-6px 0}40%,80%{translate:6px 0}}
+.chead{display:flex;align-items:center;gap:8px}
+.num{width:20px;height:20px;border-radius:50%;background:var(--c);color:#06101a;font:700 11px var(--mono);display:grid;place-items:center}
+.who{font:600 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.card h3{font-size:13.5px;font-weight:600;line-height:1.25;margin:8px 0 4px}
+.card p{font-size:12px;color:#aab4c8;line-height:1.45}
+pre.data{font:500 10.8px/1.4 var(--mono);color:var(--c);background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.07);border-radius:8px;padding:6px 8px;margin-top:8px;white-space:pre-wrap;word-break:break-all}
+.pkt{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.pkt i{font:600 10px var(--mono);font-style:normal;padding:3px 7px;border-radius:6px;color:var(--c);border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:color-mix(in srgb,var(--c) 12%,transparent)}
+
+.chip{position:absolute;left:0;top:0;z-index:5;pointer-events:none;opacity:0;transition:opacity .3s;padding:5px 10px 6px;border-radius:10px;background:rgba(7,11,22,.94);border:1px solid var(--c);box-shadow:0 0 20px color-mix(in srgb,var(--c) 45%,transparent);white-space:nowrap}
+.chip.on{opacity:1}
+.chip small{display:block;font:600 9px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--c)}
+.chip b{font:500 12px var(--mono);color:#fff}
+.atk{position:absolute;z-index:6;transform:translate(-50%,-50%) scale(.7);opacity:0;background:var(--bad);color:#fff;font:700 11px var(--mono);padding:5px 9px;border-radius:8px;box-shadow:0 0 24px var(--bad);transition:.35s cubic-bezier(.2,.9,.3,1.4);white-space:nowrap}
+.atk.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.bubble{position:absolute;z-index:6;max-width:200px;padding:9px 12px;border-radius:14px;background:rgba(13,18,35,.96);border:1px solid var(--c);box-shadow:0 0 26px color-mix(in srgb,var(--c) 35%,transparent);opacity:0;transform:scale(.85) translateY(8px);transition:.45s cubic-bezier(.2,.9,.3,1.3);font-size:13px;word-break:break-word}
+.bubble.on{opacity:1;transform:none}
+.bubble small{display:block;font:600 9px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--c);margin-bottom:3px}
+.bubble.bad span{color:#ffb3ba}
+
+.vig{position:absolute;inset:0;pointer-events:none;opacity:0;z-index:4;background:radial-gradient(ellipse 70% 75% at 50% 50%,transparent 40%,rgba(2,4,10,.78) 100%)}
+.lens{position:absolute;left:50%;top:50%;height:86%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;opacity:0;z-index:4;
+  border:1.5px solid rgba(255,255,255,.14);box-shadow:inset 0 0 70px rgba(140,170,255,.07),0 0 50px rgba(120,160,255,.08)}
+.lens::after{content:"";position:absolute;inset:-1.5px;border-radius:50%;background:conic-gradient(from 200deg,rgba(255,255,255,.55),transparent 55deg,transparent 200deg,rgba(255,255,255,.18) 215deg,transparent 245deg);
+  -webkit-mask:radial-gradient(circle,transparent calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(circle,transparent calc(100% - 4px),#000 calc(100% - 3px))}
+.hint{position:absolute;left:50%;top:calc(50% - 118px);transform:translateX(-50%);text-align:center;pointer-events:none;transition:opacity .5s;z-index:3}
+.hint b{display:block;font-size:19px;font-weight:600;letter-spacing:.01em}
+.hint span{color:var(--mute);font-size:13px}
+.hint.gone{opacity:0}
+.nextbtn{position:absolute;left:50%;bottom:18px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:8;border:0;border-radius:99px;padding:10px 22px;background:#2dd4bf;color:#04121a;font-weight:700;cursor:pointer;box-shadow:0 0 30px rgba(45,212,191,.5);transition:.3s}
+.nextbtn.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+
+/* ---------- dock ---------- */
+.dock{border-top:1px solid var(--line);background:rgba(6,9,18,.88);backdrop-filter:blur(10px);z-index:10}
+.panes{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);height:104px}
+.pane{background:var(--bg2);padding:7px 14px;display:flex;flex-direction:column;min-height:0}
+.pane h4{font:700 11px var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--pc);display:flex;gap:10px;align-items:baseline}
+.pane h4 em{font:500 10px var(--mono);letter-spacing:0;color:#59647e;font-style:normal;text-transform:none}
+.msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;margin-top:5px;padding-right:4px;scrollbar-width:thin}
+.m{max-width:85%;padding:4px 10px;border-radius:10px;font-size:13px;background:rgba(255,255,255,.06);align-self:flex-start;word-break:break-word;animation:pop .35s}
+.m.out{align-self:flex-end;background:color-mix(in srgb,var(--pc) 22%,transparent)}
+.m.bad{background:rgba(255,77,94,.14);color:#ffb3ba}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}}
+.composer{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px 12px}
+.composer input[type=text]{flex:1;min-width:180px;background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:11px;padding:10px 14px;outline:none;transition:.2s}
+.composer input[type=text]:focus{border-color:#60a5fa;background:rgba(255,255,255,.07)}
+.send{border:0;border-radius:11px;padding:10px 22px;font-weight:700;cursor:pointer;color:#05101f;background:linear-gradient(135deg,#60a5fa,#a78bfa 55%,#f0abfc);box-shadow:0 4px 22px rgba(139,92,246,.35);transition:.2s}
+.send:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.08)}
+.send:disabled{opacity:.5;cursor:progress;filter:grayscale(.4)}
+
+/* ---------- drawer ---------- */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(390px,92vw);background:#080d1a;border-left:1px solid var(--line);z-index:30;padding:16px;overflow:auto;transform:translateX(102%);transition:transform .4s cubic-bezier(.2,.8,.2,1);box-shadow:-20px 0 60px rgba(0,0,0,.5)}
+.drawer.open{transform:none}
+.drawer h2{font-size:15px;margin-bottom:4px;display:flex;justify-content:space-between;align-items:center}
+.drawer h2 button{background:none;border:0;color:var(--mute);font-size:20px;cursor:pointer}
+.drawer .note{font-size:12px;color:var(--mute);margin-bottom:12px}
+.le{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px;background:rgba(255,255,255,.03);font:500 11px/1.55 var(--mono);color:#a78bfa;word-break:break-all}
+.le b{display:block;color:#e8edf7;font-family:var(--sans);font-size:12px;margin-bottom:2px}
+.toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#3a1620;border:1px solid var(--bad);color:#ffd0d5;padding:9px 16px;border-radius:10px;z-index:40;font-size:13px}
+
+@media (max-width:1600px){.stepper span{display:none}.stepper li.cur span{display:inline}}
+@media (max-width:1100px){.brand span{display:none}}
+@media (max-width:900px){.tools .sw em{display:none}}
+@media (max-height:700px){.panes{height:84px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand"><span class="logo"></span><b>HybridChat</b><span>E2E · AES-256-GCM + RSA-2048 OAEP · шифрование в браузере</span></div>
+    <ol class="stepper" id="stepper"></ol>
+    <div class="tools">
+      <div class="seg" id="speed">
+        <button data-sp="0.5">0.5×</button><button data-sp="1" class="on">1×</button><button data-sp="2">2×</button>
+      </div>
+      <label class="sw zm"><input type="checkbox" id="zoomMode" checked><i></i><em>лупа</em></label>
+      <label class="sw step"><input type="checkbox" id="stepMode"><i></i><em>пошагово</em></label>
+      <button class="ghostbtn" id="logBtn">Лог сервера</button>
+    </div>
+  </header>
+
+  <main class="stage" id="stage">
+    <div class="world" id="world"></div>
+    <div class="vig" id="vig"></div><div class="lens" id="lens"></div>
+    <div class="hint" id="hint"><b>Напиши сообщение внизу</b><span>и смотри, что с ним происходит по дороге</span></div>
+    <button class="nextbtn" id="nextBtn">дальше →</button>
+  </main>
+
+  <footer class="dock">
+    <div class="panes">
+      <section class="pane" style="--pc:var(--alice)"><h4>Alice <em id="fp-alice"></em></h4><div class="msgs" id="msgs-alice"></div></section>
+      <section class="pane" style="--pc:var(--bob)"><h4>Bob <em id="fp-bob"></em></h4><div class="msgs" id="msgs-bob"></div></section>
+    </div>
+    <form class="composer" id="form" autocomplete="off">
+      <div class="seg" id="who">
+        <label><input type="radio" name="who" value="alice" checked><span>Alice → Bob</span></label>
+        <label><input type="radio" name="who" value="bob"><span>Bob → Alice</span></label>
+      </div>
+      <input type="text" id="text" maxlength="500" placeholder="Сообщение для Bob…" autofocus>
+      <label class="sw"><input type="checkbox" id="tamper"><i></i><em>подмена байта в пути</em></label>
+      <button type="button" class="ghostbtn" id="replay" disabled>↻ ещё раз</button>
+      <button class="send" id="sendBtn" type="submit">Отправить</button>
+    </form>
+  </footer>
+</div>
+
+<aside class="drawer" id="drawer">
+  <h2>Что видит сервер <button id="logClose" aria-label="закрыть">×</button></h2>
+  <p class="note">Ни одного читаемого символа: только зашифрованный ключ, nonce и шифротекст.</p>
+  <div id="logbody"></div>
+</aside>
+
+<script src="/static/crypto.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (n, a = {}) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e; };
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeS = t => -(Math.cos(Math.PI * t) - 1) / 2;
+const trunc = (s, n) => (s || '').length > n ? s.slice(0, n - 1) + '…' : (s || '');
+
+const COLORS = { plain:'#4ade80', aeskey:'#facc15', aes:'#a78bfa', rsa:'#f0abfc', send:'#2dd4bf', server:'#2dd4bf', forward:'#2dd4bf', rsadec:'#facc15', aesdec:'#4ade80' };
+const BAD = '#ff4d5e';
+const STEP_IDS = ['plain','aeskey','aes','rsa','send','server','forward','rsadec','aesdec'];
+const SHORT = ['Текст','AES-ключ','AES-GCM','RSA','Отправка','Сервер','Пересылка','RSA-расшифр.','Тег GCM'];
+const KINDS = ['line','zigzag','loop','wave','line','line','line','loop','zigzag','line'];
+const TRAVEL = [520,1050,1350,1100,800,700,900,1350,1100,800];
+const USER = { alice:{name:'Alice',color:'#60a5fa',ch:'A'}, bob:{name:'Bob',color:'#fb923c',ch:'B'}, server:{name:'Сервер',color:'#2dd4bf',ch:'S'} };
+
+const stage = $('#stage'), world = $('#world'), hint = $('#hint'), nextBtn = $('#nextBtn');
+const input = $('#text'), sendBtn = $('#sendBtn'), replayBtn = $('#replay'), stepperEl = $('#stepper');
+
+const S = { speed:1, zoom:true, stepMode:false, sender:'alice', tamper:false, playing:false, run:0, res:null, G:null, L:null,
+            cam:{fx:0,fy:0,z:1,tfx:0,tfy:0,tz:1}, fps:{}, finals:[], chipVal:null, idleL:0, pending:false };
+
+/* ======================= геометрия линии ======================= */
+function makeSeg(x0, x1, cy, kind, s) {
+  const Ld = x1 - x0, sg = Math.sign(Ld) || 1, Lw = Math.abs(Ld);
+  const P = [];
+  if (kind === 'line') { P.push([x0, cy], [x1, cy]); }
+  else {
+    const n = Math.max(30, Math.round(Lw / 2.5)), A = Math.min(30, s * .24);
+    for (let k = 0; k <= n; k++) {
+      const t = k / n, env = Math.pow(Math.sin(Math.PI * t), .85);
+      let x = x0 + Ld * t, y = cy;
+      if (kind === 'zigzag') y = cy + A * env * (2 / Math.PI) * Math.asin(Math.sin(2 * Math.PI * 3 * t));
+      else if (kind === 'wave') y = cy + A * 1.1 * env * Math.sin(2 * Math.PI * 2 * t);
+      else if (kind === 'loop') {
+        const m = Lw >= 130 ? 2 : 1, R = Math.min(30, Math.max(16, Lw * .2)) * env, th = 2 * Math.PI * m * t;
+        x = x0 + Ld * t - sg * R * Math.sin(th); y = cy + R * Math.cos(th);
+      }
+      P.push([x, y]);
+    }
+  }
+  const d = P.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  return { P, d, kind, len: 0 };
+}
+
+const camTo = (x, y, z) => { const c = S.cam; c.tfx = x; c.tfy = y; c.tz = z; };
+const camSnap = (x, y, z) => { const c = S.cam; c.fx = c.tfx = x; c.fy = c.tfy = y; c.z = c.tz = z; };
+const zTravel = () => S.zoom ? clamp(Math.min(S.G.vw / 520, S.G.H / 300), 1.6, 2.6) : 1;
+const travelMs = j => TRAVEL[j] * (S.zoom ? 1.8 : 1);
+function camDwell(i) {
+  const G = S.G, card = S.L.cards[i];
+  if (!S.zoom) { camTo(G.pts[i + 1].x, G.cy, 1); return; }
+  const k = parseFloat(card.style.getPropertyValue('--k')) || 1, h = card.offsetHeight * k, up = i % 2 === 0;
+  const span = G.gap + h + 44, z = clamp(Math.min(G.H * .92 / span, G.vw / (G.cw * k + 40), 1.7), 1, 1.7);
+  camTo(card._left + G.cw / 2, G.cy + (up ? -1 : 1) * (span / 2 - 30), z);
+}
+function applyCam(dt) {
+  const G = S.G, c = S.cam; if (!G) return;
+  if (dt) {
+    const kp = 1 - Math.exp(-dt * 3.2), ky = 1 - Math.exp(-dt * 2.4), kz = 1 - Math.exp(-dt * 2.2);
+    c.fx += (c.tfx - c.fx) * kp; c.fy += (c.tfy - c.fy) * ky; c.z += (c.tz - c.z) * kz;
+  }
+  const z = c.z, hw = G.vw / (2 * z), hh = G.H / (2 * z);
+  const fx = G.W * z <= G.vw ? G.W / 2 : clamp(c.fx, hw, G.W - hw), fy = clamp(c.fy, hh, G.H - hh);
+  world.style.transform = `translate3d(${(G.vw / 2 - z * fx).toFixed(2)}px,${(G.H / 2 - z * fy).toFixed(2)}px,0) scale(${z.toFixed(4)})`;
+  $('#vig').style.opacity = clamp((z - 1) / 1.0, 0, 1) * .9;
+  $('#lens').style.opacity = clamp((z - 1.75) / .5, 0, 1);
+}
+
+function build() {
+  const vw = stage.clientWidth, H = stage.clientHeight;
+  if (!vw || !H) return;
+  const mirror = S.sender === 'bob';
+  const margin = 84, edge = 34, s = Math.max(130, (vw - 2 * margin) / 9);
+  const W = 2 * margin + 9 * s, c = W / 2, cy = Math.round(H / 2);
+  const un = i => i <= 4 ? c - .5 * s - (4 - i) * s : c + .5 * s + (i - 5) * s;
+  const X = x => mirror ? W - x : x;
+  const pts = [{ x: X(edge), y: cy }];
+  for (let i = 0; i < 9; i++) pts.push({ x: X(un(i)), y: cy });
+  pts.push({ x: X(W - edge), y: cy });
+  const G = S.G = { vw, H, W, c, cy, s, mirror, pts, cw: Math.min(300, 2 * s - 18), gap: 64,
+                    segs: KINDS.map((k, j) => makeSeg(pts[j].x, pts[j + 1].x, cy, k, s)) };
+
+  world.replaceChildren();
+  world.style.width = W + 'px'; world.style.height = H + 'px';
+  const zonesL = el('div', 'zones'), over = el('div', 'over');
+  const svg = sv('svg', { width: W, height: H });
+  world.append(zonesL, svg, over);
+  const L = S.L = { svg, over, wp: [], live: [], liveAll: [], segG: [], cards: [], stems: [], wls: [], zones: {}, zk: {} };
+
+  // зоны
+  const xL = c - s, xR = c + s;
+  [['alice', 0, xL, 'Alice', 'приватный ключ только у неё', 'left'],
+   ['server', xL, xR - xL, 'Сервер', 'приватных ключей нет', 'center'],
+   ['bob', xR, W - xR, 'Bob', 'приватный ключ только у него', 'right']].forEach(([k, l, w, name, sub, al]) => {
+    const z = el('div', 'zone ' + k); z.style.left = l + 'px'; z.style.width = w + 'px'; z.style.setProperty('--zc', USER[k].color);
+    z.append(el('div', 'zl ' + al, `${name}<small>${sub}</small>`));
+    const zk = el('div', 'zk ' + al); z.append(zk); L.zk[k] = zk;
+    zonesL.append(z); L.zones[k] = z;
+  });
+  paintFps();
+
+  // линии: призрак маршрута + живая
+  const gGhost = sv('g'), gLive = sv('g'), gNodes = sv('g'), gFx = sv('g');
+  svg.append(gGhost, gLive);
+  G.segs.forEach(sg => {
+    gGhost.append(sv('path', { d: sg.d, class: 'ghost' }));
+    const g = sv('g', { class: 'seg' });
+    const ps = ['g', 'b', 'c', 'h'].map(k => { const q = sv('path', { d: sg.d, class: 'lv ' + k }); g.append(q); return q; });
+    gLive.append(g);
+    sg.len = ps[1].getTotalLength();
+    ps.forEach(q => { q.style.strokeDasharray = `${sg.len} ${sg.len}`; q.style.strokeDashoffset = sg.len + 3; });
+    L.segG.push(g); L.live.push(ps[1]); L.liveAll.push(ps);
+  });
+  L.badG = sv('g', { class: 'seg badg' }); L.badG.style.setProperty('--c', BAD);
+  L.badPs = ['b', 'c'].map(k => { const q = sv('path', { d: G.segs[6].d, class: 'lv ' + k }); L.badG.append(q); return q; });
+  svg.append(L.badG);
+  L.comet = sv('path', { class: 'comet' }); svg.append(L.comet);
+  const allD = G.segs.map((sg, j) => (j ? sg.d.replace(/^M/, 'L') : sg.d)).join('');
+  L.allp = sv('path', { d: allD, fill: 'none', stroke: 'none' }); svg.append(L.allp);
+  L.allLen = L.allp.getTotalLength();
+  L.idle = sv('circle', { r: 4, class: 'idle' }); svg.append(L.idle);
+  L.idle.style.display = S.res ? 'none' : '';
+
+  // точки этапов
+  for (let i = 0; i < 9; i++) {
+    const g = sv('g', { class: 'wp', transform: `translate(${pts[i + 1].x} ${cy})` });
+    g.append(sv('circle', { class: 'halo', r: 20 }), sv('circle', { class: 'core', r: 12 }));
+    const t = sv('text'); t.textContent = i + 1; g.append(t);
+    gNodes.append(g); L.wp.push(g);
+  }
+  // аватары
+  const other = S.sender === 'alice' ? 'bob' : 'alice';
+  [[pts[0], S.sender], [pts[10], other]].forEach(([p, u]) => {
+    const g = sv('g', { class: 'av', transform: `translate(${p.x} ${cy})` });
+    g.style.setProperty('--c', USER[u].color);
+    g.append(sv('circle', { class: 'avc', r: 22 }));
+    const t = sv('text'); t.textContent = USER[u].ch; g.append(t); gNodes.append(g);
+  });
+  L.head = sv('g', { class: 'head' }); L.head.append(sv('circle', { class: 'hh', r: 18 }), sv('circle', { class: 'hc', r: 7 }));
+  svg.append(gNodes, L.head, gFx); L.fx = gFx;
+
+  // подписи этапов и «ножки» карточек
+  for (let i = 0; i < 9; i++) {
+    const x = pts[i + 1].x, up = i % 2 === 0;
+    const wl = el('div', 'wl'); wl.textContent = SHORT[i];
+    wl.style.left = x + 'px'; wl.style.width = Math.floor(s * .94) + 'px'; wl.style.top = (up ? cy + 40 : cy - 54) + 'px';
+    const st = el('div', 'stem ' + (up ? 'up' : 'dn'));
+    st.style.left = x + 'px'; st.style.height = (G.gap - 14) + 'px'; st.style.top = (up ? cy - G.gap : cy + 14) + 'px';
+    over.append(st, wl); L.stems.push(st); L.wls.push(wl);
+  }
+  L.chip = el('div', 'chip', '<small></small><b></b>'); over.append(L.chip);
+  L.chipS = L.chip.firstChild; L.chipB = L.chip.lastChild;
+
+  camSnap(c, cy, 1);
+  applyCam(0);
+  hint.classList.toggle('gone', !!S.res);
+}
+
+function paintFps() {
+  if (!S.L) return;
+  ['alice', 'bob'].forEach(k => { if (S.L.zk[k]) S.L.zk[k].textContent = 'RSA-2048 · ' + (S.fps[k] ? S.fps[k].slice(0, 12) : '…'); });
+  if (S.L.zk.server) S.L.zk.server.textContent = 'видит только байты';
+  ['alice', 'bob'].forEach(k => { $('#fp-' + k).textContent = S.fps[k] ? 'ключ ' + S.fps[k].slice(0, 8) + '…' : ''; });
+}
+
+/* ======================= утилиты эффектов ======================= */
+const HEX = '0123456789abcdef';
+function scr(node, final, ms, mode) {
+  node._tk = (node._tk || 0) + 1; const tk = node._tk;
+  const chars = [...final], t0 = performance.now(); ms = Math.max(120, ms);
+  (function f(now) {
+    if (node._tk !== tk) return;
+    const p = clamp((now - t0) / ms, 0, 1), k = Math.floor(p * chars.length);
+    if (mode === 'type') node.textContent = chars.slice(0, k).join('');
+    else node.textContent = chars.map((c, i) => i < k || c === ' ' || c === '\n' ? c : HEX[(Math.random() * 16) | 0]).join('');
+    if (p < 1) requestAnimationFrame(f); else node.textContent = final;
+  })(t0);
+}
+function ring(x, y, col, big) {
+  const c = sv('circle', { cx: x, cy: y, r: 10, class: 'ring' }); c.style.setProperty('--c', col); S.L.fx.append(c);
+  c.animate([{ transform: 'scale(1)', opacity: .9 }, { transform: `scale(${big ? 7 : 4.5})`, opacity: 0 }], { duration: 850, easing: 'ease-out' }).onfinish = () => c.remove();
+}
+function drop(x, y, col) {
+  const c = sv('circle', { cx: x, cy: y, r: 1.4 + Math.random() * 2.2, fill: col }); S.L.fx.append(c);
+  const a = Math.random() * 6.28, d = 6 + Math.random() * 16;
+  c.animate([{ transform: 'translate(0,0) scale(1)', opacity: .75 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 8}px) scale(.3)`, opacity: 0 }],
+    { duration: 900 + Math.random() * 500, easing: 'ease-out' }).onfinish = () => c.remove();
+}
+function ripple(x, y, col) {
+  const c = sv('circle', { cx: x, cy: y, r: 5, class: 'ring' }); c.style.setProperty('--c', col); c.style.strokeWidth = 1.5; S.L.fx.append(c);
+  c.animate([{ transform: 'scale(1)', opacity: .55 }, { transform: 'scale(4.5)', opacity: 0 }], { duration: 1000, easing: 'ease-out' }).onfinish = () => c.remove();
+}
+function burst(x, y, col, n) {
+  for (let i = 0; i < n; i++) {
+    const c = sv('circle', { cx: x, cy: y, r: 2 + Math.random() * 2, fill: col }); S.L.fx.append(c);
+    const a = Math.random() * Math.PI * 2, d = 28 + Math.random() * 52;
+    c.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px)`, opacity: 0 }],
+      { duration: 600 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => c.remove();
+  }
+}
+const wait = ms => new Promise(r => setTimeout(r, ms / S.speed));
+let nextResolve = null;
+const waitNext = () => new Promise(r => { nextResolve = r; nextBtn.classList.add('show'); });
+function doNext() { if (nextResolve) { const r = nextResolve; nextResolve = null; nextBtn.classList.remove('show'); r(); } }
+
+/* ======================= данные шагов ======================= */
+const colorOf = (i, r) => (r.tamper && i === 6) ? BAD : (!r.ok && i === 8) ? BAD : COLORS[STEP_IDS[i]];
+const segColor = (j, r) => j === 9 ? COLORS.aesdec : (!r.ok && j === 8) ? BAD : COLORS[STEP_IDS[j]];
+
+function decorate(r) {
+  const st = r.steps, e = r.server_entry, f = st.map(s => s.data || '');
+  f[0] = trunc(st[0].data, 140);
+  f[4] = '';
+  f[5] = `${e.from} → ${e.to}\n${'key'.padEnd(6)}${e.encrypted_key}\n${'nonce'.padEnd(6)}${e.nonce}\n${'ct'.padEnd(6)}${e.ciphertext}`;
+  f[6] = r.tamper ? `ciphertext[0] ^= 0x01\n${e.ciphertext}` : '';
+  f[7] = 'AES-ключ: ' + st[1].data;
+  f[8] = r.ok ? trunc(r.plaintext, 140) : 'InvalidTag';
+  return f;
+}
+function chipSpec(i) {
+  const r = S.res, st = r.steps, e = r.server_entry, id = st[i].id;
+  const ct = ((st[2].data.split('\n')[1]) || '').replace('ciphertext: ', '');
+  switch (id) {
+    case 'plain': return ['открытый текст', trunc(st[0].data, 24)];
+    case 'aeskey': return ['AES-256 ключ', trunc(st[1].data, 26)];
+    case 'aes': return ['шифротекст', trunc(ct, 26)];
+    case 'rsa': return ['ключ под RSA', trunc(st[3].data.split(' ')[0], 26)];
+    case 'send': case 'server': return ['пакет', trunc(e.ciphertext, 26)];
+    case 'forward': return ['пакет', trunc(e.ciphertext, 26)];
+    case 'rsadec': return ['AES-ключ', trunc(st[1].data, 26)];
+    default: return [r.ok ? 'открытый текст' : 'ошибка тега', r.ok ? trunc(r.plaintext, 24) : 'InvalidTag'];
+  }
+}
+
+/* ======================= карточки ======================= */
+function buildCards(res) {
+  const G = S.G, L = S.L; S.finals = decorate(res);
+  res.steps.forEach((st, i) => {
+    const col = colorOf(i, res), up = i % 2 === 0, x = G.pts[i + 1].x;
+    const card = el('div', 'card ' + (up ? 'up' : 'down'));
+    card.style.setProperty('--c', col);
+    const who = st.actor === 'server' ? 'Сервер' : USER[st.actor].name;
+    card.innerHTML = `<div class="chead"><span class="num">${i + 1}</span><span class="who">${who}</span></div><h3></h3><p></p>`;
+    card.querySelector('h3').textContent = st.title;
+    card.querySelector('p').textContent = st.text;
+    if (st.id === 'send') {
+      const p = el('div', 'pkt');
+      [['AES-ключ (RSA)', COLORS.rsa], ['nonce', '#94a3b8'], ['шифротекст', COLORS.aes], ['тег', '#34d399']].forEach(([t, c]) => {
+        const b = el('i'); b.textContent = t; b.style.setProperty('--c', c); p.append(b);
+      });
+      card.append(p);
+    } else if (S.finals[i]) card.append(el('pre', 'data'));
+    card.style.width = G.cw + 'px';
+    card._left = clamp(x - G.cw / 2, 8, G.W - G.cw - 8);
+    if (up) card.style.bottom = (G.H - G.cy + G.gap) + 'px'; else card.style.top = (G.cy + G.gap) + 'px';
+    L.over.append(card); L.cards.push(card);
+    L.stems[i].style.setProperty('--c', col); L.wls[i].style.setProperty('--c', col);
+  });
+  [0, 1].forEach(r => {
+    const row = L.cards.filter((_, i) => i % 2 === r).sort((a, b) => a._left - b._left), n = row.length, g = G.cw + 10;
+    for (let k = 1; k < n; k++) row[k]._left = Math.max(row[k]._left, row[k - 1]._left + g);
+    if (row[n - 1]._left > G.W - G.cw - 8) row[n - 1]._left = G.W - G.cw - 8;
+    for (let k = n - 2; k >= 0; k--) row[k]._left = Math.min(row[k]._left, row[k + 1]._left - g);
+  });
+  L.cards.forEach(c => c.style.left = c._left + 'px');
+  const maxH = Math.max(...L.cards.map(c => c.offsetHeight));
+  const avail = Math.min(G.cy - G.gap - 38, G.H - G.cy - G.gap - 30);
+  const k = clamp(avail / maxH, .6, 1);
+  L.cards.forEach(c => c.style.setProperty('--k', k));
+}
+function reveal(i, instant) {
+  const L = S.L, card = L.cards[i];
+  L.cards.forEach((c, k) => { if (k !== i) { c.classList.remove('cur'); if (c.classList.contains('on')) c.classList.add('dim'); } });
+  card.classList.add('on', 'cur'); card.classList.remove('dim');
+  L.stems[i].classList.add('on'); L.wls[i].classList.add('on');
+  const pre = card.querySelector('.data');
+  if (pre) { const f = S.finals[i]; if (instant) pre.textContent = f; else scr(pre, f, Math.min(900, 350 + f.length * 9) / S.speed, i === 0 ? 'type' : 'scr'); }
+}
+function setActive(actor) { Object.entries(S.L.zones).forEach(([k, z]) => z.classList.toggle('active', k === actor)); }
+function stepperSet(cur) { [...stepperEl.children].forEach((li, k) => { li.classList.toggle('done', k < cur); li.classList.toggle('cur', k === cur); }); }
+
+/* ======================= анимация ======================= */
+function setHead(x, y) { S.L.head.setAttribute('transform', `translate(${x} ${y})`); S.L.chip.style.transform = `translate(${x}px,${y - 22}px) translate(-50%,-100%)`; }
+function updBad(l) {
+  const sg = S.G.segs[6], m = sg.len / 2, g = S.L.badG;
+  if (l <= m) { g.style.visibility = 'hidden'; return; }
+  g.style.visibility = 'visible';
+  S.L.badPs.forEach(q => { q.style.strokeDasharray = `${l - m} ${sg.len * 2}`; q.style.strokeDashoffset = -m; });
+}
+function setChip(i, col) {
+  const L = S.L, [lab, val] = chipSpec(i);
+  L.chip.style.setProperty('--c', col); L.chipS.textContent = lab;
+  return val;
+}
+
+function travel(j, my, col, onp) {
+  const G = S.G, L = S.L, sg = G.segs[j], lp = L.live[j], dur = travelMs(j) / S.speed;
+  const ez = S.zoom ? easeS : (sg.kind === 'line') ? easeS : ease;
+  let lastDrop = 0, lastRip = 0;
+  L.segG[j].style.setProperty('--c', col); L.head.style.setProperty('--c', col); L.head.classList.add('on');
+  L.comet.setAttribute('d', sg.d);
+  return new Promise(res => {
+    const t0 = performance.now();
+    (function f(now) {
+      if (S.run !== my) return res(false);
+      const p = clamp((now - t0) / dur, 0, 1), l = sg.len * ez(p);
+      const off = l <= .01 ? sg.len + 3 : sg.len - l;
+      L.liveAll[j].forEach(q => q.style.strokeDashoffset = off);
+      const pt = lp.getPointAtLength(l);
+      setHead(pt.x, pt.y); camTo(pt.x, pt.y, zTravel());
+      if (p > 0 && p < 1) {
+        if (now - lastDrop > 45) { lastDrop = now; drop(pt.x, pt.y, col); }
+        if (now - lastRip > 230) { lastRip = now; ripple(pt.x, pt.y, col); }
+      }
+      const c = Math.min(70, l), start = l - c;
+      L.comet.style.strokeDasharray = `${c} ${sg.len * 2}`; L.comet.style.strokeDashoffset = -start; L.comet.style.opacity = p < 1 ? .9 : 0;
+      if (j === 6 && S.res.tamper) updBad(l);
+      onp && onp(p);
+      if (p < 1) requestAnimationFrame(f); else res(true);
+    })(t0);
+  });
+}
+
+function arrive(i) {
+  const r = S.res, G = S.G, L = S.L, st = r.steps[i], x = G.pts[i + 1].x, y = G.cy, col = colorOf(i, r), bad = i === 8 && !r.ok;
+  const wp = L.wp[i]; wp.classList.add('done'); wp.style.setProperty('--c', col);
+  if (bad) wp.querySelector('text').textContent = '✕';
+  ring(x, y, col, [2, 3, 7, 8].includes(i)); burst(x, y, col, [2, 3, 8].includes(i) ? 20 : 11);
+  setActive(st.actor); stepperSet(i); reveal(i, false); camDwell(i); L.chip.classList.remove('on');
+  if (bad) { L.cards[i].classList.add('shake'); ring(x, y, BAD, true); burst(x, y, BAD, 28); }
+}
+
+function showBubble(res) {
+  const G = S.G, ok = res.ok, rx = G.pts[10].x, name = USER[res.receiver].name;
+  const b = el('div', 'bubble' + (ok ? '' : ' bad'), '<small></small><span></span>');
+  b.style.setProperty('--c', ok ? COLORS.plain : BAD);
+  b.firstChild.textContent = ok ? `${name} получил` : `${name} отклонил`;
+  b.lastChild.textContent = ok ? trunc(res.plaintext, 120) : 'Тег GCM не совпал, сообщение не показано.';
+  if (rx > G.c) b.style.right = '12px'; else b.style.left = '12px';
+  b.style.top = (G.cy + 40) + 'px';
+  S.L.over.append(b); requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('on')));
+}
+function addMsg(user, kind, text) {
+  const box = $('#msgs-' + user), m = el('div', 'm ' + kind); m.textContent = text; box.append(m); box.scrollTop = box.scrollHeight;
+}
+function setBusy(b) {
+  S.playing = b; sendBtn.disabled = b; sendBtn.textContent = b ? 'идёт шифрование…' : 'Отправить';
+  replayBtn.disabled = b || !S.res; document.querySelectorAll('#who input').forEach(i => i.disabled = b);
+}
+
+async function play(res, fresh, text) {
+  const my = ++S.run; setBusy(true); S.res = res; hint.classList.add('gone');
+  try {
+    build(); buildCards(res);
+    const G = S.G, L = S.L;
+    stepperSet(-1); setActive(null); S.chipVal = null;
+    if (fresh) addMsg(res.sender, 'out', text);
+    camSnap(G.c, G.cy, 1); applyCam(0); camTo(G.pts[0].x, G.cy, zTravel());
+    setHead(G.pts[0].x, G.cy); L.chip.classList.add('on');
+    if (S.zoom) await wait(900);
+    if (S.run !== my) return;
+
+    for (let i = 0; i < 9; i++) {
+      const col = segColor(i, res), val = setChip(i, col); L.chip.classList.add('on');
+      if (val !== S.chipVal) { scr(L.chipB, val, travelMs(i) / S.speed * .85, i === 0 ? 'type' : 'scr'); S.chipVal = val; }
+      const midX = (G.pts[6].x + G.pts[7].x) / 2;
+      let hit = false;
+      const ok = await travel(i, my, col, i === 6 && res.tamper ? p => {
+        if (!hit && p > .5) {
+          hit = true;
+          const a = el('div', 'atk', 'MITM · ciphertext[0] ^= 0x01'); a.style.left = midX + 'px'; a.style.top = G.cy + 'px';
+          L.over.append(a); requestAnimationFrame(() => requestAnimationFrame(() => a.classList.add('on')));
+          ring(midX, G.cy, BAD, true); burst(midX, G.cy, BAD, 24);
+          L.chip.style.setProperty('--c', BAD); L.chipS.textContent = 'пакет · подменён';
+        }
+      } : null);
+      if (!ok) return;
+      arrive(i);
+      if (S.stepMode) await waitNext();
+      else await wait(clamp(800 + res.steps[i].text.length * 9, 1200, 2500));
+      if (S.run !== my) return;
+    }
+
+    if (res.ok) {
+      L.chip.style.setProperty('--c', COLORS.aesdec); L.chip.classList.add('on');
+      if (!(await travel(9, my, segColor(9, res)))) return;
+      const p = G.pts[10]; ring(p.x, p.y, COLORS.plain, true); burst(p.x, p.y, COLORS.plain, 22);
+      addMsg(res.receiver, 'in', res.plaintext);
+    } else {
+      addMsg(res.receiver, 'bad', '⚠ отклонено: тег GCM не совпал, сообщение не показано');
+    }
+    L.head.classList.remove('on'); L.chip.classList.remove('on');
+    showBubble(res); camTo(G.c, G.cy, 1);
+    L.cards.forEach(c => c.classList.remove('dim', 'cur')); setActive(null); stepperSet(9);
+  } finally {
+    if (S.run === my) { setBusy(false); if (S.pending) { S.pending = false; rebuildStatic(); } if ($('#drawer').classList.contains('open')) refreshLog(); }
+  }
+}
+
+function renderFinal(res) {
+  buildCards(res);
+  const G = S.G, L = S.L;
+  G.segs.forEach((sg, j) => {
+    if (j === 9 && !res.ok) return;
+    L.segG[j].style.setProperty('--c', segColor(j, res)); L.liveAll[j].forEach(q => q.style.strokeDashoffset = 0);
+  });
+  if (res.tamper) updBad(G.segs[6].len);
+  for (let i = 0; i < 9; i++) {
+    const wp = L.wp[i]; wp.classList.add('done'); wp.style.setProperty('--c', colorOf(i, res));
+    if (i === 8 && !res.ok) wp.querySelector('text').textContent = '✕';
+    reveal(i, true);
+  }
+  L.cards.forEach(c => c.classList.remove('dim', 'cur')); stepperSet(9); showBubble(res);
+}
+function rebuildStatic() { build(); if (S.res) renderFinal(S.res); }
+
+/* ======================= сеть и UI ======================= */
+async function send() {
+  if (S.playing || !S.ready) return;
+  const text = input.value.trim(); if (!text) return;
+  setBusy(true);
+  let res;
+  try { res = await realSend(S.sender, text, S.tamper); }
+  catch (e) { toast('Ошибка: ' + e.message); setBusy(false); return; }
+  input.value = '';
+  play(res, true, text);
+}
+
+/* ======= настоящий путь сообщения: всё шифруется и расшифровывается ЗДЕСЬ, сервер только пересылает ======= */
+const api = async (path, body) => {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j;
+};
+async function realSend(sender, text, tamper) {
+  const receiver = sender === 'alice' ? 'bob' : 'alice', N = n => n[0].toUpperCase() + n.slice(1);
+  const pk = await api('/api/pubkey/' + receiver);                              // публичный ключ получателя берём у сервера
+  const p = await HC.encryptFor(HC.unb64(pk.public_key), text, sender, receiver); // AES-GCM + RSA-OAEP в браузере отправителя
+  const sent = await api('/api/send', { from: sender, to: receiver, key: HC.b64(p.encKey), nonce: HC.b64(p.nonce),
+                                        ct: HC.b64(p.ct), tag: HC.b64(p.tag), tamper });
+  const got = await api('/api/inbox/' + receiver);                              // получатель забирает пакет у сервера
+  if (!got.length) throw new Error('пакет не дошёл');
+  const d = await HC.decryptWith(S.ids[receiver].privateKey, got[got.length - 1]); // приватный ключ получателя: только в его браузере
+  const e = sent.entry, ok = d.ok, R = N(receiver), A = N(sender);
+  const steps = [
+    { id: 'plain', actor: sender, title: `${A} пишет сообщение`, text: 'Пока это обычный открытый текст, любой его прочитает.', data: text },
+    { id: 'aeskey', actor: sender, title: 'Создаётся одноразовый AES-256 ключ', text: 'Случайный ключ на 256 бит, на каждое сообщение новый. Симметричное шифрование быстрое, но ключ нужно как-то передать.', data: HC.short(p.rawKey, 16) },
+    { id: 'aes', actor: sender, title: 'Текст шифруется через AES-GCM', text: 'Получаем шифротекст, nonce и тег. Тег это проверка целостности: любое изменение данных его сломает.', data: `nonce: ${HC.short(p.nonce, 12)}\nciphertext: ${HC.short(p.ct, 16)}\ntag: ${HC.short(p.tag, 16)}` },
+    { id: 'rsa', actor: sender, title: `AES-ключ шифруется публичным RSA-ключом ${R}`, text: `RSA-2048 с OAEP. Расшифровать ключ может только ${R}, у него одного есть приватный ключ.`, data: `${HC.short(p.encKey, 16)} (${p.encKey.length} байт)` },
+    { id: 'send', actor: 'server', title: 'Пакет уходит на сервер', text: 'В пакете: зашифрованный ключ, nonce, шифротекст и тег. Открытого текста там нет.', data: '' },
+    { id: 'server', actor: 'server', title: 'Сервер видит только набор байтов', text: 'У сервера нет приватных ключей, поэтому прочитать сообщение он не может. Он просто пересылает пакет.', data: '' },
+    { id: 'forward', actor: receiver, title: `Сервер пересылает пакет ${R}`, text: tamper ? 'По дороге кто-то изменил один байт шифротекста.' : 'Пакет доходит до получателя без изменений.', data: '' },
+    { id: 'rsadec', actor: receiver, title: 'Приватный RSA-ключ достаёт AES-ключ', text: `${R} расшифровывает его своим приватным ключом и получает тот же AES-ключ.`, data: '' },
+    { id: 'aesdec', actor: receiver, title: ok ? 'AES-GCM расшифровывает и проверяет тег' : 'Проверка тега провалилась',
+      text: ok ? 'Тег совпал, данные не менялись. Сообщение прочитано.' : 'Тег не совпал: данные изменили в пути. Сообщение отклонено, мусор не показывается.', data: ok ? d.plaintext : 'InvalidTag' },
+  ];
+  return { sender, receiver, ok, plaintext: d.plaintext, steps, server_entry: e, tamper };
+}
+function toast(t) { const d = el('div', 'toast'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 3500); }
+async function refreshLog() {
+  try {
+    const j = await (await fetch('/api/server-log')).json(), box = $('#logbody'); box.replaceChildren();
+    if (!j.length) { box.append(el('div', 'note', 'Пока пусто.')); return; }
+    [...j].reverse().forEach((e, k) => {
+      const d = el('div', 'le'), b = el('b'); b.textContent = `#${j.length - k}  ${e.from} → ${e.to}`;
+      d.append(b, document.createTextNode(`key   ${e.encrypted_key}\nnonce ${e.nonce}\nct    ${e.ciphertext}\ntag   ${e.tag}`));
+      d.style.whiteSpace = 'pre-wrap'; box.append(d);
+    });
+  } catch (e) { /* ignore */ }
+}
+
+$('#form').addEventListener('submit', e => { e.preventDefault(); send(); });
+replayBtn.addEventListener('click', () => { if (S.res && !S.playing) play(S.res, false); });
+nextBtn.addEventListener('click', doNext);
+document.addEventListener('keydown', e => { if ((e.code === 'Space' || e.code === 'ArrowRight') && document.activeElement !== input) { e.preventDefault(); doNext(); } });
+$('#zoomMode').addEventListener('change', e => { S.zoom = e.target.checked; if (!S.playing) camTo(S.G.c, S.G.cy, 1); });
+$('#tamper').addEventListener('change', e => S.tamper = e.target.checked);
+$('#stepMode').addEventListener('change', e => { S.stepMode = e.target.checked; if (!S.stepMode) doNext(); });
+document.querySelectorAll('#speed button').forEach(b => b.addEventListener('click', () => {
+  S.speed = +b.dataset.sp; document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b));
+}));
+document.querySelectorAll('#who input').forEach(r => r.addEventListener('change', () => {
+  if (S.playing) return;
+  S.sender = r.value; S.res = null; replayBtn.disabled = true;
+  input.placeholder = `Сообщение для ${S.sender === 'alice' ? 'Bob' : 'Alice'}…`;
+  stepperSet(-1); build();
+}));
+$('#logBtn').addEventListener('click', () => { $('#drawer').classList.toggle('open'); refreshLog(); });
+$('#logClose').addEventListener('click', () => $('#drawer').classList.remove('open'));
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.playing) S.pending = true; else rebuildStatic(); }, 150); });
+
+// stepper
+SHORT.forEach((t, i) => { const li = el('li'); li.title = t; li.innerHTML = `<i>${i + 1}</i><span></span>`; li.lastChild.textContent = t; stepperEl.append(li); });
+
+// главный цикл: камера + «дежурный» огонёк на простое
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(.2, (now - last) / 1000); last = now;
+  applyCam(dt);
+  const L = S.L;
+  if (L && !S.playing && !S.res) {
+    S.idleL = (S.idleL + dt * 190) % L.allLen;
+    const p = L.allp.getPointAtLength(S.idleL); L.idle.setAttribute('cx', p.x); L.idle.setAttribute('cy', p.y);
+  }
+  requestAnimationFrame(frame);
+}
+
+async function init() {
+  build(); requestAnimationFrame(frame);
+  if (!HC.available) { toast('WebCrypto недоступен: открой через http://127.0.0.1:5000 или https'); sendBtn.textContent = 'нет WebCrypto'; return; }
+  sendBtn.disabled = true; sendBtn.textContent = 'создаём RSA-ключи…';
+  try {
+    S.ids = {};
+    for (const n of ['alice', 'bob']) {                         // у каждого пользователя своя пара ключей, генерируется в браузере
+      S.ids[n] = await HC.generateIdentity();
+      await api('/api/register', { name: n, public_key: HC.b64(S.ids[n].spki) });  // на сервер уходит только публичный
+      S.fps[n] = S.ids[n].fingerprint; paintFps();
+    }
+    S.ready = true; setBusy(false);
+  } catch (e) { toast('Ошибка запуска: ' + e.message); sendBtn.textContent = 'ошибка'; }
+}
+if (document.readyState === 'complete') init(); else addEventListener('load', init);
+})();
+</script>
+</body>
+</html>
